@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inicio | Maya-bot</title>
+    <link rel="stylesheet" href="estilos/estilo1.css">
+    <link rel="shortcut icon" href="imagenes/logo.png" type="image/x-icon">
+    <script src="codigo/index1.js"></script>
+</head>
+<body>
+    <div class="caja1">
+        <div class="logo-caja">
+            <img src="imagenes/logo.png" alt="logo" class="logo" >
+        </div>
+        <center>        
+            <h2 class="titulo1 ">DPI:</h2>    
+            <div class="input">
+                <img src="imagenes/agregar-usuario.png" alt="usu1" class="icon">
+                <input type="text" placeholder="DPI" id="usu">
+            </div>
+            <h2 class="titulo1">Contraseña:</h2>
+            <div class="input">
+                <img src="imagenes/candado.png" alt="candado" class="icon">
+                <input type="password" placeholder="contraseña"  id="contra">
+            </div>
+            <div class="input">
+                <input type="button" value="INGRESAR" class="boton" onclick="ingreso()">
+    
+            </div>
+            <div class="input">
+                <input type="button" value="Crear Cuenta" class="boton2" onclick="irACrearCuenta()">
+    
+            </div>
+        </center> 
+
+    </div>
+
+<script>
+async function ingreso() {
+    const dpiValue = document.getElementById("usu").value.trim();
+    const passwordValue = document.getElementById("contra").value;
+
+    if (!dpiValue || !passwordValue) {
+        alert("Por favor, complete todos los campos");
+        return;
+    }
+
+    try {
+        const res = await fetch("http://localhost:8000/login", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                dpi: dpiValue,      
+                password: passwordValue
+            })
+        });
+
+        const data = await res.json();
+        console.log("Respuesta del servidor:", data);
+
+        if (res.ok && data.usuario_id) {
+
+            localStorage.setItem("dpiUsuario", dpiValue);
+            localStorage.setItem("usuario_id", data.usuario_id);
+            localStorage.setItem("nombreUsuario", (data.nombres + " " + data.apellidos).trim());
+
+            alert("Bienvenido a Maya-Bot");
+            window.location.replace("Robot.html");
+        } else {
+          
+            alert(data.error || "DPI o contraseña incorrectos");
+        }
+
+    } catch (error) {
+        console.error("Error en la conexión:", error);
+        alert("No se pudo conectar con el servidor. Asegúrate de que FastAPI esté corriendo.");
+    }
+}
+</script>
+<script>
+function irACrearCuenta() {
+    window.location.href = "Crear_Cuenta.html";
+}
+</script>
+
+</body>
+</html>
+

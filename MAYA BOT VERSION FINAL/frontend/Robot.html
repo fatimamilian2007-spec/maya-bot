@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orientador Médico</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+    <script>
+        const usuario_id = localStorage.getItem("usuario_id");
+        if (!usuario_id) {
+            window.location.href = "index.html";
+        }
+    </script>
+    
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #050505; color: white; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+        /* --- CARA DEL ROBOT --- */
+        #robot-face {
+            flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+            transition: all 0.3s ease; position: relative; /* Para animaciones de movimiento */
+        }
+        .eyes { display: flex; gap: 50px; margin-bottom: 30px; transition: transform 0.3s ease-out; }
+        .eye {
+            width: 120px; height: 140px; background-color: #4da6ff;
+            border-radius: 40% 40% 50% 50%; /* Forma base de sonrisa */
+            box-shadow: 0 0 30px #4da6ff;
+            animation: blink 6s infinite; /* Parpadeo base más lento */
+            transition: all 0.3s;
+        }
+        .mouth {
+            width: 80px; height: 10px; border-bottom: 8px solid #4da6ff;
+            border-radius: 0 0 50px 50px; transition: all 0.1s;
+            box-shadow: 0 5px 15px rgba(77, 166, 255, 0.5);
+        }
+
+        /* --- ESTADOS DE INTERACCIÓN --- */
+        /* Animación cuando habla (Boca redonda) */
+        .speaking .mouth { height: 40px; background-color: #4da6ff; border-radius: 40px; border-bottom: none; }
+        /* Animación cuando piensa (Ojos pequeños y redondos, boca quieta) */
+        .thinking .eye { height: 60px; border-radius: 50%; margin-top: 40px; }
+        .thinking .eyes { animation: none; /* Detiene cualquier movimiento idle */ }
+
+        /* --- ESTADOS IDLE (INACTIVIDAD ALEATORIA) --- */
+        /* 1. Curioso: Mira alrededor, puchero sutil */
+        .idle-curious .eyes { animation: lookAround 4s infinite; }
+        .idle-curious .mouth { 
+            border-bottom: none; border-top: 8px solid #4da6ff; 
+            border-radius: 50px 50px 0 0; transform: translateY(-10px); 
+            box-shadow: 0 -5px 15px rgba(77, 166, 255, 0.5);
+        }
+
+        /* 2. Aburrido: Ojos entrecerrados, parpadeo muy lento */
+        .idle-bored .eye { transform: scaleY(0.7); animation: slowBlink 8s infinite; }
+
+        /* 3. Jugando/Sorprendido: Boca en "O", parpadeo rápido */
+        .idle-play .mouth { height: 30px; border-radius: 50%; }
+        .idle-play .eye { animation: fastBlink 1s infinite; }
+
+        /* 4. Soñando/Cambio de Color: Color morado */
+        .idle-dreaming { animation: colorShift 5s infinite; }
+        .idle-dreaming .eye, .idle-dreaming .mouth { background-color: #a64dff; border-color: #a64dff; box-shadow: 0 0 30px #a64dff; }
+
+        /* --- KEYFRAMES DE ANIMACIONES --- */
+        @keyframes blink {
+            0%, 95%, 97%, 100% { transform: scaleY(1); }
+            96%, 98% { transform: scaleY(0.1); }
+        }
+        @keyframes slowBlink {
+            0%, 96%, 98%, 100% { transform: scaleY(0.7); }
+            97%, 99% { transform: scaleY(0.1); }
+        }
+        @keyframes fastBlink {
+            0%, 50%, 70%, 100% { transform: scaleY(1); }
+            60%, 80% { transform: scaleY(0.1); }
+        }
+        @keyframes lookAround {
+            0% { transform: translate(0, 0); }
+            20% { transform: translate(15px, 0); }
+            40% { transform: translate(-15px, 0); }
+            60% { transform: translate(0, 5px); }
+            80% { transform: translate(0, -5px); }
+            100% { transform: translate(0, 0); }
+        }
+        @keyframes colorShift {
+            0% { box-shadow: 0 0 30px #4da6ff; }
+            50% { box-shadow: 0 0 30px #a64dff; }
+            100% { box-shadow: 0 0 30px #4da6ff; }
+        }
+           
+        /* --- INTERFAZ Y CONTROLES (Sin cambios) --- */
+        #ui-container {
+            background: #1a1a1a; padding: 15px; border-radius: 20px 20px 0 0;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .controls { display: flex; justify-content: center; gap: 15px; }
+        button, label.btn {
+            background: #333; color: white; border: none; padding: 12px 20px;
+            border-radius: 25px; cursor: pointer; font-size: 16px; font-weight: bold;
+            display: flex; align-items: center; justify-content: center; transition: 0.2s;
+        }
+        button:hover, label.btn:hover { background: #4da6ff; color: #000; }
+        .active-btn { background: #4da6ff; color: #000; box-shadow: 0 0 10px #4da6ff; }
+        
+        #chat-mode { display: none; display: flex; gap: 10px; }
+        #chat-mode.hidden { display: none; }
+        input[type="text"] { flex: 1; padding: 12px; border-radius: 20px; border: none; background: #333; color: white; outline: none; }
+        input[type="file"] { display: none; }
+        
+        #status-text { text-align: center; font-size: 14px; color: #aaa; min-height: 20px; }
+        #image-preview { max-width: 50px; border-radius: 8px; display: none; }
+
+
+
+    </style>
+</head>
+<body>
+
+    <div id="robot-face">
+        <div class="eyes">
+            <div class="eye"></div>
+            <div class="eye"></div>
+        </div>
+        <div class="mouth" id="mouth"></div>
+    </div>
+
+    <div id="ui-container">
+        <div id="status-text">Listo.</div>
+        <div id="chat-box" style="
+            max-height: 40vh;
+            overflow-y: auto;
+            padding: 5px;
+            border-radius: 10px;
+            background: #111;
+            margin-bottom: 5px;
+        "></div>
+
+        <div style="display: flex; justify-content: center;">
+            <img id="image-preview" src="" alt="preview"/>
+        </div>
+
+        <div class="controls">
+            <button id="btn-voice" onclick="toggleVoice()">🎤 Escuchar</button>
+            
+            <label class="btn" for="camera-input">📷 Foto</label>
+            <input type="file" id="camera-input" accept="image/*" capture="environment">
+
+            <button id="btn-toggle-chat" onclick="toggleChatMode()">💬 Teclado</button>
+            <button id="btn-logout" onclick="cerrarSesion()" style="background: #e63946; color: white;">🚪 Salir</button>
+        </div>
+
+        <div id="chat-mode" class="hidden">
+            <input type="text" id="text-input" placeholder="Escribe un mensaje aquí...">
+            <button onclick="sendTextMessage()">Enviar</button>
+        </div>
+        
+    </div>
+
+    <script>
+        
+        // --- VARIABLES GLOBALES ---
+        const robotFace = document.getElementById('robot-face');
+        const statusText = document.getElementById('status-text');
+        const chatMode = document.getElementById('chat-mode');
+        const textInput = document.getElementById('text-input');
+        const cameraInput = document.getElementById('camera-input');
+        const imagePreview = document.getElementById('image-preview');
+        const chatBox = document.getElementById('chat-box');
+
+// Función para agregar mensajes al chat
+        function addChatMessage(role, text) {
+
+            const div = document.createElement("div");
+
+            div.style.margin = "5px";
+            div.style.padding = "10px";
+            div.style.borderRadius = "10px";
+            div.style.maxWidth = "90%";
+            div.style.wordWrap = "break-word";   //evita desbordes horizontales
+            div.style.whiteSpace = "pre-wrap";   //respeta saltos de línea
+
+            if (role === "user") {
+                div.style.background = "#4da6ff";
+                div.style.color = "#000";
+                div.style.marginLeft = "auto"; // alinea a la derecha
+                div.style.textAlign = "right";
+            } else if (role === "bot") {
+                div.style.background = "#333";
+                div.style.marginRight = "auto";
+            } else {
+                div.style.background = "#222";
+                div.style.fontStyle = "italic";
+                div.style.textAlign = "center";
+            }
+
+            div.innerText = text;
+            if (text.length > 500) {
+                div.style.maxHeight = "150px";
+                div.style.overflowY = "auto";
+                }
+
+            chatBox.appendChild(div);
+
+            // 🔥 Scroll automático suave
+            chatBox.scrollTo({
+                top: chatBox.scrollHeight,
+                behavior: "smooth"
+            });
+         
+        }
+
+  
+        
+        let currentImage = null; // Guardará la imagen tomada en base64
+        let isListening = false;
+        let restartTimer = null;        // reinicio controlado``
+
+                // --- ESTADO DE CONVERSACIÓN (seguimiento) ---
+        let modoSeguimiento = false;
+        let preguntasPendientes = [];
+        let preguntaActual = "";
+        let motivoInicial = "";
+        let seguimientoQA = "";
+        let analisisPrevio = "";
+        let respuestas = [];
+        let fase = "inicio";
+
+        function detenerTodo() {
+        robotFace.classList.remove('thinking');
+        window.speechSynthesis.cancel();
+        resetIdleTimer();
+        }
+        
+        // --- GESTIÓN DE INACTIVIDAD Y ANIMACIONES IDLE ---
+        let idleTimeout; // Temporizador principal de inactividad
+        let idleAnimDurationTimeout; // Temporizador de duración de una animación idle
+        const IDLE_START_DELAY = 10000; // 10 segundos de inactividad antes de animarse
+        const IDLE_ANIM_DURATION = 4000; // Cada animación idle dura 4 segundos
+        let currentIdleClass = ''; // La clase idle activa actual
+        
+        // Clases CSS de las animaciones idle disponibles
+        const idleAnimClasses = ['idle-curious', 'idle-bored', 'idle-play', 'idle-dreaming'];
+
+        // Detiene todas las animaciones de inactividad
+        function stopAllIdle() {
+            if (currentIdleClass) {
+                robotFace.classList.remove(currentIdleClass);
+                currentIdleClass = '';
+            }
+            clearTimeout(idleTimeout);
+            clearTimeout(idleAnimDurationTimeout);
+        }
+
+        // Reinicia el temporizador de inactividad. Llamar tras cada interacción.
+        function resetIdleTimer() {
+            stopAllIdle();
+            // Programa la siguiente animación idle si hay inactividad por 10s
+            idleTimeout = setTimeout(triggerRandomIdle, IDLE_START_DELAY);
+        }
+
+        // Elige y aplica una animación idle al azar
+        function triggerRandomIdle() {
+            // No se anima si está pensando, hablando o escuchando activamente
+            if (robotFace.classList.contains('thinking') || robotFace.classList.contains('speaking') || isListening) {
+                return;
+            }
+
+            // Elige una clase al azar, asegurándose de no repetir la anterior
+            let newIdleClass;
+            do {
+                const randomIndex = Math.floor(Math.random() * idleAnimClasses.length);
+                newIdleClass = idleAnimClasses[randomIndex];
+            } while (newIdleClass === currentIdleClass && idleAnimClasses.length > 1);
+
+            // Aplica la nueva animación
+            currentIdleClass = newIdleClass;
+            robotFace.classList.add(currentIdleClass);
+            statusText.innerText = `Idle: ${currentIdleClass.split('-')[1]}...`; // Opcional: mostrar estado
+
+            // Programa el fin de la animación y el inicio del siguiente ciclo
+            idleAnimDurationTimeout = setTimeout(endIdleAnim, IDLE_ANIM_DURATION);
+        }
+
+        // Finaliza la animación idle actual y reinicia el bucle de inactividad
+        function endIdleAnim() {
+            robotFace.classList.remove(currentIdleClass);
+            currentIdleClass = '';
+            statusText.innerText = "Listo.";
+            resetIdleTimer(); // Vuelve a contar para la próxima animación
+        }
+                
+        
+        function handleUserInput(texto) {
+        if (!texto) return;
+            addChatMessage('user', texto);
+        // Si estamos en seguimiento, esto es respuesta a una pregunta previa
+        if (modoSeguimiento) {
+            seguimientoQA += `P: ${preguntaActual}\nR: ${texto}\n`;
+            hacerSiguientePreguntaOConsultar();
+            return;
+        }
+         
+    
+        motivoInicial = texto;
+        seguimientoQA = "";
+
+        // Iniciar análisis
+        consultarBackend(motivoInicial, seguimientoQA);
+        }
+
+        // ─── GRABACIÓN CON MediaRecorder + TRANSCRIPCIÓN WHISPER ───────────────
+        let mediaRecorder = null;
+        let audioChunks   = [];
+        let micStream     = null;
+
+        function setVoiceUI(active, text) {
+            isListening = active;
+            const btn = document.getElementById('btn-voice');
+            if (active) btn.classList.add('active-btn');
+            else        btn.classList.remove('active-btn');
+            if (text) statusText.innerText = text;
+        }
+
+        async function startRecording() {
+            stopAllIdle();
+            window.speechSynthesis.cancel();
+            setVoiceUI(false, "Activando micrófono...");
+
+            try {
+                micStream   = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioChunks = [];
+
+                const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                    ? 'audio/webm;codecs=opus'
+                    : MediaRecorder.isTypeSupported('audio/webm')
+                        ? 'audio/webm'
+                        : '';
+
+                mediaRecorder = mimeType
+                    ? new MediaRecorder(micStream, { mimeType })
+                    : new MediaRecorder(micStream);
+
+                mediaRecorder.ondataavailable = e => {
+                    if (e.data && e.data.size > 0) audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = async () => {
+                    micStream.getTracks().forEach(t => t.stop());
+                    micStream = null;
+                    isListening = false;
+
+                    if (audioChunks.length === 0) {
+                        setVoiceUI(false, "No se grabó audio. Intenta de nuevo.");
+                        resetIdleTimer();
+                        return;
+                    }
+
+                    setVoiceUI(false, "Transcribiendo…");
+                    robotFace.classList.add('thinking');
+
+                    try {
+                        const blob     = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+                        const arrayBuf = await blob.arrayBuffer();
+                        const uint8    = new Uint8Array(arrayBuf);
+                        let binary = '';
+                        uint8.forEach(b => binary += String.fromCharCode(b));
+                        const b64 = btoa(binary);
+
+                        const resp = await fetch("http://127.0.0.1:8000/transcribir", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ audio: b64 })
+                        });
+
+                        const result = await resp.json();
+                        robotFace.classList.remove('thinking');
+
+                        if (result.error) {
+                            setVoiceUI(false, "Error al transcribir. Usa el teclado.");
+                            addChatMessage('meta', `⚠️ Whisper: ${result.error}`);
+                            resetIdleTimer();
+                            return;
+                        }
+
+                        const texto = result.texto?.trim();
+                        if (!texto) {
+                            setVoiceUI(false, "No detecté voz. Intenta de nuevo.");
+                            resetIdleTimer();
+                            return;
+                        }
+
+                        statusText.innerText = `Escuché: "${texto}"`;
+                        handleUserInput(texto);
+                        setVoiceUI(false, "Listo.");
+
+                    } catch (err) {
+                        robotFace.classList.remove('thinking');
+                        setVoiceUI(false, "Error de red. Intenta de nuevo.");
+                        resetIdleTimer();
+                    }
+                };
+
+                mediaRecorder.start(250);
+                setVoiceUI(true, "Grabando… toca 🎤 para detener.");
+
+            } catch (err) {
+                if (err.name === 'NotAllowedError') {
+                    setVoiceUI(false, "Permiso de micrófono bloqueado. Actívalo en el navegador.");
+                } else {
+                    setVoiceUI(false, "No se pudo activar el micrófono.");
+                }
+                resetIdleTimer();
+            }
+        }
+
+        function stopRecording(reasonText = "Listo.") {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            } else {
+                setVoiceUI(false, reasonText);
+                resetIdleTimer();
+            }
+        }
+
+        function toggleVoice() {
+            stopAllIdle();
+            if (isListening) {
+                stopRecording("Procesando audio…");
+            } else {
+                startRecording();
+            }
+        }
+
+          function speakText(text) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(
+            String(text).replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
+        );
+        utterance.lang = 'es-ES';
+        window.speechSynthesis.speak(utterance);
+        }
+        
+
+        // Truco para que el navegador cargue las voces de inmediato:
+        window.speechSynthesis.onvoiceschanged = function() {
+            window.speechSynthesis.getVoices();
+        };
+
+        // --- INTERFAZ ---
+        function toggleChatMode() {
+            stopAllIdle(); // Interrumpir animación idle
+            chatMode.classList.toggle('hidden');
+        }
+
+        // --- CÁMARA E IMÁGENES ---
+        cameraInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            stopAllIdle(); // Interrumpir animación idle
+
+            // Mostrar previsualización
+            imagePreview.src = URL.createObjectURL(file);
+            imagePreview.style.display = 'block';
+            statusText.innerText = "Foto lista. Escribe o habla para enviarla a la IA.";
+
+            // Convertir a base64 para Gemini
+            currentImage = await fileToGenerativePart(file);
+        });
+
+        function fileToGenerativePart(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    // En lugar de usar el formato de Gemini (inlineData),
+                    // enviamos directamente el string Base64 puro que necesita el backend.
+                    resolve(reader.result);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+        
+
+        // --- LÓGICA  ---
+       function sendTextMessage() {
+        const text = textInput.value.trim();
+        if (!text) return;
+        textInput.value = '';
+        stopAllIdle();
+        handleUserInput(text);
+        }
+            
+        async function consultarBackend(datos_paciente, respuestas_seguimiento) {
+            statusText.innerText = "Pensando...";
+            stopAllIdle();
+            robotFace.classList.add('thinking');
+
+
+           // 🧠 RECUPERAR ID DE USUARIO Y PREPARAR JSON
+            const usuario_id = localStorage.getItem("usuario_id");
+                if (!usuario_id) {
+                    alert("Sesión inválida. Inicia sesión nuevamente.");
+                    window.location.href = "index.html";
+                    return;
+                }
+            
+            try {
+                // Hacemos la petición enviando un JSON como espera el nuevo backend
+                const pasoActual = (respuestas_seguimiento === "") ? 1 : 4;
+                const response = await fetch("http://127.0.0.1:8000/orquestador", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ 
+                        usuario_id: usuario_id, 
+                        mensaje: datos_paciente,
+                        paso: pasoActual,
+                        respuestas: respuestas_seguimiento || "",
+                        analisis_previo: analisisPrevio,    
+                        imagen: currentImage || null
+                    }),
+                });
+
+                // Lee siempre como texto
+                const raw = await response.text();
+
+               if (!response.ok) {
+                    addChatMessage('meta', `⚠️ El servidor respondió ${response.status}`);
+                    if (raw && raw.trim()) {
+                        addChatMessage('bot', raw.trim());
+                    } else {
+                        addChatMessage('bot', 'El servidor devolvió un error sin mensaje.');
+                    }
+                    statusText.innerText = "Error del servidor.";
+                    return; 
+                }
+
+                // Intentar parsear JSON
+                let data;
+                try {
+                    data = JSON.parse(raw);
+                } catch {
+                    data = { respuesta: raw }; 
+                }
+
+                robotFace.classList.remove('thinking');
+
+                // ✅ 1) Si el backend devuelve preguntas
+                if (data.tipo === "preguntas" && Array.isArray(data.contenido)) {
+                    modoSeguimiento = true;
+                    analisisPrevio = data.analisis_previo || "";
+                    preguntasPendientes = [...data.contenido];
+                    hacerSiguientePreguntaOConsultar();
+                    return;
+                }
+
+                // ✅ 2) Diagnóstico final
+                const aiResponse = data.respuesta || "No hubo respuesta";
+                statusText.innerText = "Respondiendo...";
+
+                addChatMessage('meta', '🧠 Evaluación clínica completada');
+
+                // Mostrar en bloques para legibilidad
+                aiResponse.split("\n\n").forEach(bloque => {
+                    if (bloque.trim()) addChatMessage('bot', bloque.trim());
+                });
+
+               // --- LIMPIEZA TOTAL PARA MAYA ---
+                let textoLimpio = aiResponse;
+
+                // A. Destruir el \n literal que manda ChatGPT (Aquí morirá la letra "N")
+                textoLimpio = textoLimpio.replace(/\\n/g, " ");
+                textoLimpio = textoLimpio.replace(/\n/g, " ");
+
+                // B. Eliminar el formato JSON si se coló
+                textoLimpio = textoLimpio.replace(/"respuesta"\s*:/gi, " ");
+
+                // C. FILTRO DE CARACTERES: Dejamos todo lo que sea español humano
+                textoLimpio = textoLimpio.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ0-9\s.,?¿!]/g, " ");
+
+                // D. Eliminar espacios dobles 
+                textoLimpio = textoLimpio.replace(/\s+/g, " ").trim();
+
+                // ¡A hablar!
+                speakText(textoLimpio);
+            
+
+                // ✅ Mostramos botón de Descarga de PDF
+               // 1. Guardamos el diagnóstico en una variable global "segura"
+                window.ultimoDiagnostico = aiResponse;
+
+                
+                        // 2. Creamos el botón usando DOM seguro para no romper el historial de chat
+                const divBoton = document.createElement("div");
+                divBoton.style.textAlign = "center";
+                divBoton.style.marginTop = "15px";
+
+                const btnDescargar = document.createElement("button");
+                btnDescargar.type = "button"; // ✨ CRÍTICO: Evita que el navegador recargue la página
+                btnDescargar.innerText = "📄 Descargar Diagnóstico PDF";
+                btnDescargar.style.background = "#4da6ff";
+                btnDescargar.style.color = "#000";
+                btnDescargar.style.padding = "10px 20px";
+                btnDescargar.style.border = "none";
+                btnDescargar.style.borderRadius = "5px";
+                btnDescargar.style.cursor = "pointer";
+                btnDescargar.style.fontWeight = "bold";
+
+                // Asignamos la función al hacer clic
+                btnDescargar.onclick = function() {
+                    generarPDF(window.ultimoDiagnostico);
+                };
+
+                // Insertamos los elementos en la caja de chat de forma segura
+                divBoton.appendChild(btnDescargar);
+                chatBox.appendChild(divBoton);
+
+                // Scroll automático al final
+                chatBox.scrollTop = chatBox.scrollHeight;
+
+                // Reset estado 
+                modoSeguimiento = false;
+                preguntasPendientes = [];
+                preguntaActual = "";
+                seguimientoQA = "";
+                analisisPrevio = "";
+
+            } catch (error) {
+                console.error(error);
+                statusText.innerText = "Error conectando con el backend.";
+                detenerTodo();
+                addChatMessage('meta', `⚠️ Error: ${error?.message || error}`);
+            } finally {
+                robotFace.classList.remove('thinking');
+                resetIdleTimer();
+            }
+        }
+
+            function hacerSiguientePreguntaOConsultar() {
+    if (preguntasPendientes.length > 0) {
+        preguntaActual = preguntasPendientes.shift();
+        statusText.innerText = preguntaActual;
+            addChatMessage('bot', preguntaActual);
+        speakText(preguntaActual);
+        return;
+    }
+
+    // Ya no hay más preguntas → volver al backend con el seguimiento lleno
+    modoSeguimiento = false;
+    consultarBackend(motivoInicial, seguimientoQA);
+    }
+    function generarPDF(textoDiagnostico) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    // --- DATOS BÁSICOS ---
+    const nombre = localStorage.getItem("nombreUsuario") || "Paciente No Registrado";
+    const dpi = localStorage.getItem("dpiUsuario") || "N/A";
+    const fecha = new Date().toLocaleDateString('es-GT', {
+        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+
+    // --- 1. ENCABEZADO CORPORATIVO (Franja Azul) ---
+    doc.setFillColor(0, 91, 197); 
+    doc.rect(0, 0, 210, 30, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(22);
+    doc.text("MAYA-BOT", 15, 20);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text("SISTEMA DE ORIENTACIÓN MÉDICA IA", 15, 26);
+
+    // --- 2. TÍTULO Y DATOS DEL PACIENTE ---
+    doc.setTextColor(0, 0, 0);
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("ORIENTACIÓN MÉDICA", 105, 45, { align: "center" });
+
+    doc.setDrawColor(200, 200, 200);
+    doc.line(15, 50, 195, 50); // Línea divisoria
+
+    doc.setFontSize(10);
+    doc.text(`PACIENTE: ${nombre}`, 15, 58);
+    doc.text(`DPI: ${dpi}`, 15, 64);
+    doc.text(`FECHA: ${fecha}`, 130, 58);
+
+    doc.line(15, 70, 195, 70); // Línea divisoria
+
+    // --- 3. CUERPO: ANÁLISIS Y RECOMENDACIONES ---
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("ANÁLISIS Y RECOMENDACIONES:", 15, 80);
+
+    doc.setFont("helvetica", "normal");
+    const anchoMaximo = 180;
+    const lineasCuerpo = doc.splitTextToSize(textoDiagnostico, anchoMaximo);
+    doc.text(lineasCuerpo, 15, 87);
+
+    // --- 4. FIRMA (Al final del texto) ---
+    const alturaTexto = lineasCuerpo.length * 7;
+    let yFirma = 87 + alturaTexto + 25;
+
+    // Si la firma queda muy abajo, saltamos de página
+    if (yFirma > 250) {
+        doc.addPage();
+        yFirma = 40;
+    }
+
+    doc.text("__________________________", 105, yFirma, { align: "center" });
+    doc.setFontSize(9);
+    doc.text("Firma de Enterado y Aceptación Legal (Paciente)", 105, yFirma + 7, { align: "center" });
+
+    // --- 5. PIE DE PÁGINA (DISCLAIMER FIJO) ---
+    const totalPaginas = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= totalPaginas; i++) {
+        doc.setPage(i);
+        
+        // Línea divisoria sutil para el pie de página
+        doc.setDrawColor(230, 230, 230);
+        doc.line(15, 275, 195, 275);
+
+        doc.setFontSize(8);
+        doc.setTextColor(120, 120, 120);
+        const disclaimer = "AVISO LEGAL: Este documento es una orientación informativa generada por IA. No sustituye una receta médica ni un diagnóstico presencial. Los principios activos sugeridos deben ser validados por un médico colegiado antes de su consumo.";
+        const lineasDisclaimer = doc.splitTextToSize(disclaimer, 180);
+        doc.text(lineasDisclaimer, 15, 280);
+        
+        doc.text(`Página ${i} de ${totalPaginas}`, 185, 273, { align: "right" });
+    }
+
+    // --- DESCARGAR ---
+    doc.save(`Orientacion_MayaBot_${dpi}.pdf`);
+}
+// --- CIERRE DE SESIÓN ---
+        function cerrarSesion() {
+            // Detenemos animaciones o audios en curso
+            detenerTodo();
+            
+            // Confirmación opcional para evitar toques accidentales
+            const confirmar = confirm("¿Estás seguro de que deseas cerrar sesión?");
+            if (confirmar) {
+                // Limpiamos las variables del usuario en localStorage
+                localStorage.removeItem("usuario_id");
+                localStorage.removeItem("nombreUsuario");
+                localStorage.removeItem("dpiUsuario");
+                
+                // Redirigimos a la página de inicio/login
+                window.location.href = "index.html";
+            } else {
+                // Si el usuario cancela, reactivamos las animaciones
+                resetIdleTimer();
+            }
+        }
+
+        // --- INICIALIZACIÓN ---
+       window.onload = () => {
+        resetIdleTimer();
+        };
+    </script>
+</body>
+</html>
